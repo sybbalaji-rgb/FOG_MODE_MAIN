@@ -6,6 +6,10 @@ import {
   simulateDelay,
   deleteJourney,
 } from '../services/api';
+import JourneySetupCard from '../components/JourneySetupCard';
+import RiskGaugeCard from '../components/RiskGaugeCard';
+import AlertBanner from '../components/AlertBanner';
+import SimulatorPanel from '../components/SimulatorPanel';
 
 export default function Dashboard() {
   const [backendOk, setBackendOk] = useState(false);
@@ -102,17 +106,10 @@ export default function Dashboard() {
           </div>
         )}
 
-        {/* Main Integration Grid — Teammate 1's components plug in here */}
+        {/* Main Integration Grid */}
         <main className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <section className="lg:col-span-1 space-y-6">
-            <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5">
-              <h2 className="text-sm font-semibold text-slate-300 mb-2">
-                Journey Setup Slot
-              </h2>
-              <p className="text-xs text-slate-500">
-                Drop Teammate 1&apos;s <code>&lt;JourneySetupCard onSubmit=&#123;handleCreateJourney&#125; /&gt;</code> here.
-              </p>
-            </div>
+            <JourneySetupCard onSubmit={handleCreateJourney} />
 
             <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5">
               <h2 className="text-sm font-semibold text-slate-300 mb-2">
@@ -154,24 +151,9 @@ export default function Dashboard() {
           </section>
 
           <section className="lg:col-span-2 space-y-6">
-            <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5">
-              <h2 className="text-sm font-semibold text-slate-300 mb-2">
-                Risk Gauge &amp; Alert Banner Slot
-              </h2>
-              <p className="text-xs text-slate-500">
-                Drop <code>&lt;RiskGaugeCard risk=&#123;selectedJourney?.risk&#125; /&gt;</code> and{' '}
-                <code>&lt;AlertBanner journey=&#123;selectedJourney&#125; /&gt;</code> here.
-              </p>
-            </div>
-
-            <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5">
-              <h2 className="text-sm font-semibold text-slate-300 mb-2">
-                Fog &amp; Delay Simulator Slot
-              </h2>
-              <p className="text-xs text-slate-500">
-                Drop <code>&lt;SimulatorPanel journey=&#123;selectedJourney&#125; onSimulate=&#123;handleSimulate&#125; /&gt;</code> here.
-              </p>
-            </div>
+            <AlertBanner journey={selectedJourney} risk={selectedJourney?.risk} />
+            <RiskGaugeCard risk={selectedJourney?.risk} journey={selectedJourney} />
+            <SimulatorPanel journey={selectedJourney} onSimulate={handleSimulate} />
           </section>
         </main>
       </div>
