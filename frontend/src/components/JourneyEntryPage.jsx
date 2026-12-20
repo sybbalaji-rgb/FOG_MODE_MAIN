@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, AlertTriangle, TrainFront, ShieldCheck } from 'lucide-react';
+import { ArrowRight, AlertTriangle, Sparkles, TrainFront, ShieldCheck } from 'lucide-react';
 import { lookupStationName } from '../data/stationCodes';
 
 export default function JourneyEntryPage({
@@ -30,6 +30,29 @@ export default function JourneyEntryPage({
     train2ToName: '',
     train2ToCode: '',
   });
+
+  function handleLoadDemo() {
+    setLocalError('');
+    setForm({
+      passengerName: 'Demo',
+      scheduledBufferMins: '90',
+      transferTimeMinutes: '15',
+
+      train1Number: '12676',
+      train1Pnr: '4528193042',
+      train1FromCode: 'CBE',
+      train1FromName: 'Coimbatore Junction',
+      train1ToCode: 'MAS',
+      train1ToName: 'MGR Chennai Central',
+
+      train2Number: '12621',
+      train2Pnr: '4528193099',
+      train2FromCode: 'MAS',
+      train2FromName: 'MGR Chennai Central',
+      train2ToCode: 'NDLS',
+      train2ToName: 'New Delhi',
+    });
+  }
 
   function updateField(key, value) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -101,20 +124,32 @@ export default function JourneyEntryPage({
           <p className="mt-1.5 max-w-xl text-sm text-slate-500">
             Enter your station code (e.g. CBE, JTJ, TPJ, MPA) to auto-fill the station name, along with train numbers and PNRs.
           </p>
-          <span
-            className={`mt-3 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${
-              backendOk
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                : 'border-amber-200 bg-amber-50 text-amber-700'
-            }`}
-          >
+
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-3">
             <span
-              className={`h-2 w-2 rounded-full ${
-                backendOk ? 'bg-emerald-500' : 'bg-amber-500'
+              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${
+                backendOk
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                  : 'border-amber-200 bg-amber-50 text-amber-700'
               }`}
-            />
-            {backendOk ? 'API Connected • Live Telemetry Ready' : 'Connecting to backend API...'}
-          </span>
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  backendOk ? 'bg-emerald-500' : 'bg-amber-500'
+                }`}
+              />
+              {backendOk ? 'API Connected • Live Telemetry Ready' : 'Connecting to backend API...'}
+            </span>
+
+            <button
+              type="button"
+              onClick={handleLoadDemo}
+              className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3.5 py-1 text-xs font-semibold text-amber-800 transition hover:bg-amber-100"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+              Load Demo (CBE → MAS → NDLS)
+            </button>
+          </div>
         </div>
 
         {localError && (

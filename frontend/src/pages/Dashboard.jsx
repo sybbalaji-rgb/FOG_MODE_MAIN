@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Search,
   Sliders,
+  Sparkles,
   Thermometer,
   TrainFront,
   Trash2,
@@ -88,7 +89,7 @@ export default function Dashboard() {
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [gpsLoading, setGpsLoading] = useState(false);
 
-  // Real-time Train 1 & Searched Train state (zero dummy data)
+  // Real-time Train 1 & Searched Train state
   const [liveTrain1, setLiveTrain1] = useState(null);
   const [customTrain, setCustomTrain] = useState(null);
   const [routeView, setRouteView] = useState('train1'); // 'train1' | 'search'
@@ -110,7 +111,6 @@ export default function Dashboard() {
   const train1Num = selectedJourney?.trainA?.trainNumber || '';
   const train2Num = selectedJourney?.trainB?.trainNumber || '';
 
-  // Active train currently being tracked (Train 1 or custom searched train)
   const activeTrain = routeView === 'search' && customTrain ? customTrain : liveTrain1;
   const currentStop =
     activeTrain?.stops?.find((s) => s.state === 'current') ||
@@ -120,12 +120,103 @@ export default function Dashboard() {
     activeTrain?.currentStation || currentStop?.name || ''
   );
 
-  // Target location for live weather: current train location first, else junction
   const liveWeatherTarget = currentStopLabel || activeJunction;
 
   const atRiskCount = journeys.filter(
     (j) => j.riskStatus === 'AT_RISK' || j.riskStatus === 'MISSED' || j.riskStatus === 'WATCH'
   ).length;
+
+  // Demo: CBE -> MAS (12676 Kovai Express) -> NDLS (12621 Tamil Nadu Express)
+  function handleLoadDemo() {
+    const demoJourney = {
+      id: 'demo-cbe-mas-ndls',
+      passengerName: 'Balaji (Demo)',
+      trainA: {
+        trainNumber: '12676',
+        pnr: '4528193042',
+        fromName: 'Coimbatore Junction',
+        from: 'CBE',
+        toName: 'MGR Chennai Central',
+        to: 'MAS',
+        delayMinutes: 40,
+      },
+      trainB: {
+        trainNumber: '12621',
+        pnr: '4528193099',
+        fromName: 'MGR Chennai Central',
+        from: 'MAS',
+        toName: 'New Delhi',
+        to: 'NDLS',
+      },
+      fogMultiplier: 1.45,
+      fogCondition: 'Dense Fog (North Corridor)',
+      bufferMinutes: 20,
+      riskStatus: 'AT_RISK',
+    };
+
+    const demoTrain1 = {
+      trainNumber: '12676',
+      trainName: 'Kovai SF Express (CBE → MAS)',
+      currentStation: 'Katpadi Junction',
+      delayMinutes: 40,
+      source: 'demo-mode',
+      stops: [
+        { name: 'Coimbatore Junction', code: 'CBE', km: 0, state: 'passed' },
+        { name: 'Tiruppur', code: 'TUP', km: 51, state: 'passed' },
+        { name: 'Erode Junction', code: 'ED', km: 101, state: 'passed' },
+        { name: 'Salem Junction', code: 'SA', km: 163, state: 'passed' },
+        { name: 'Katpadi Junction', code: 'KPD', km: 367, state: 'current' },
+        { name: 'MGR Chennai Central', code: 'MAS', km: 497, state: 'upcoming' },
+      ],
+    };
+
+    const demoTrain2 = {
+      trainNumber: '12621',
+      trainName: 'Tamil Nadu SF Express (MAS → NDLS)',
+      currentStation: 'New Delhi',
+      delayMinutes: 65,
+      source: 'demo-mode',
+      stops: [
+        { name: 'MGR Chennai Central', code: 'MAS', km: 0, state: 'passed' },
+        { name: 'Vijayawada Junction', code: 'BZA', km: 431, state: 'passed' },
+        { name: 'Nagpur Junction', code: 'NGP', km: 1090, state: 'passed' },
+        { name: 'Bhopal Junction', code: 'BPL', km: 1479, state: 'passed' },
+        { name: 'Agra Cantt', code: 'AGC', km: 1986, state: 'passed' },
+        { name: 'New Delhi', code: 'NDLS', km: 2182, state: 'current' },
+      ],
+    };
+
+    const demoWeather = {
+      stationCode: 'MAS',
+      stationName: 'MGR Chennai Central / Katpadi Corridor',
+      temperatureC: 22,
+      humidityPercent: 92,
+      visibilityMeters: 420,
+      observedAt: new Date().toLocaleTimeString(),
+      fog: { label: 'Dense Fog', multiplier: 1.45 },
+    };
+
+    const demoGpsWeather = {
+      coordinates: { lat: 11.0168, lon: 76.9558 },
+      temperatureC: 21,
+      humidityPercent: 86,
+      visibilityMeters: 680,
+      fog: { label: 'Moderate Fog (CBE)', multiplier: 1.25 },
+    };
+
+    setError('');
+    setTrainError('');
+    setJourneys([demoJourney]);
+    setSelectedId(demoJourney.id);
+    setLiveTrain1(demoTrain1);
+    setCustomTrain(demoTrain2);
+    setRouteView('train1');
+    setWeather(demoWeather);
+    setGpsWeather(demoGpsWeather);
+    setWeatherQuery('MAS');
+    setSimDelayA(40);
+    setSimFog(1.45);
+  }
 
   async function loadDashboard() {
     try {
@@ -240,19 +331,18 @@ export default function Dashboard() {
     loadDashboard();
   }, []);
 
-  // Automatically sync top-right weather to the live train's current/nearby stop (or junction)
   useEffect(() => {
-    if (backendOk && liveWeatherTarget) {
+    if (backendOk && liveWeatherTarget && selectedId !== 'demo-cbe-mas-ndls') {
       setWeatherQuery(liveWeatherTarget);
       loadWeather(liveWeatherTarget);
     }
-  }, [backendOk, liveWeatherTarget]);
+  }, [backendOk, liveWeatherTarget, selectedId]);
 
   useEffect(() => {
-    if (backendOk && train1Num) {
+    if (backendOk && train1Num && selectedId !== 'demo-cbe-mas-ndls') {
       fetchTrain1Live(startDay);
     }
-  }, [backendOk, train1Num]);
+  }, [backendOk, train1Num, selectedId]);
 
   useEffect(() => {
     if (selectedJourney) {
@@ -319,6 +409,11 @@ export default function Dashboard() {
   async function handleDelete(id) {
     try {
       setError('');
+      if (id === 'demo-cbe-mas-ndls') {
+        setJourneys((prev) => prev.filter((j) => j.id !== id));
+        setSelectedId(null);
+        return;
+      }
       await deleteJourney(id);
       setJourneys((prev) => prev.filter((j) => j.id !== id));
       if (selectedId === id) {
@@ -332,7 +427,7 @@ export default function Dashboard() {
   const visPercent = getVisibilityPercent(weather?.visibilityMeters);
 
   // =========================================================================
-  // STAGE 1: ZERO-DUMMY OFFICIAL ENTRY SCREEN
+  // STAGE 1: OFFICIAL ENTRY SCREEN
   // =========================================================================
   if (!enteredDashboard) {
     return (
@@ -346,7 +441,7 @@ export default function Dashboard() {
   }
 
   // =========================================================================
-  // STAGE 2: CRISP LIGHT-MODE MULTI-PAGE DASHBOARD
+  // STAGE 2: MULTI-PAGE DASHBOARD
   // =========================================================================
   return (
     <div className="flex min-h-screen bg-[#F8FAFC] text-slate-800">
@@ -394,7 +489,6 @@ export default function Dashboard() {
       </aside>
 
       <div className="flex flex-1 flex-col">
-        {/* Top Header with Live Tracked Train Weather */}
         <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white/90 px-8 py-4 backdrop-blur-md">
           <div>
             <h2 className="text-lg font-bold text-slate-900">
@@ -430,6 +524,15 @@ export default function Dashboard() {
                 </span>
               </div>
             )}
+
+            <button
+              onClick={handleLoadDemo}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+              Load Demo
+            </button>
+
             <button
               onClick={detectGpsWeather}
               className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100"
@@ -503,6 +606,8 @@ export default function Dashboard() {
                   <p className="mt-1 text-xs text-slate-500">
                     {activeTrain?.source === 'rapidapi-live'
                       ? 'RapidAPI Live'
+                      : activeTrain?.source === 'demo-mode'
+                      ? 'Demo Mode'
                       : 'Awaiting live status'}
                   </p>
                 </div>
@@ -518,7 +623,7 @@ export default function Dashboard() {
                 >
                   <div className="flex items-center justify-between">
                     <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-700">
-                      TRAIN 1 • LIVE TRACKING (CONNECTION: {train2Num})
+                      TRAIN 1 • LIVE TRACKING (CONNECTION: {train2Num} TAMIL NADU EXP)
                     </span>
                     <span className="text-xs font-semibold text-blue-600">View all stops →</span>
                   </div>
@@ -546,7 +651,7 @@ export default function Dashboard() {
             </div>
           )}
 
-          {/* LIVE ROUTE MAP TAB (WHERE IS MY TRAIN STYLE) */}
+          {/* LIVE ROUTE MAP TAB */}
           {activeTab === 'route' && (
             <div className="space-y-5">
               <form
@@ -592,7 +697,7 @@ export default function Dashboard() {
                         : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                     }`}
                   >
-                    Train 1 ({train1Num})
+                    Train 1 ({train1Num} Kovai Exp)
                   </button>
                 )}
                 {customTrain && (
@@ -604,7 +709,7 @@ export default function Dashboard() {
                         : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                     }`}
                   >
-                    Searched ({customTrain.trainNumber})
+                    Train 2 / Searched ({customTrain.trainNumber})
                   </button>
                 )}
               </div>
@@ -765,7 +870,7 @@ export default function Dashboard() {
                   <p className="p-6 text-sm text-slate-500">Loading journeys...</p>
                 ) : journeys.length === 0 ? (
                   <p className="p-6 text-sm text-slate-500">
-                    No journeys yet. Click New Train Entry to add one.
+                    No journeys yet. Click New Train Entry or Load Demo.
                   </p>
                 ) : (
                   <div className="overflow-x-auto">
@@ -789,7 +894,7 @@ export default function Dashboard() {
                             }`}
                           >
                             <td className="px-5 py-3.5 font-semibold text-slate-900">
-                              {j.trainA?.trainNumber} → {j.trainB?.trainNumber}
+                              {j.trainA?.trainNumber} → {j.trainB?.trainNumber} ({j.trainA?.from}→{j.trainA?.to}→{j.trainB?.to})
                             </td>
                             <td className="px-5 py-3.5 text-slate-600">
                               {j.fogMultiplier}x ({j.fogCondition})
