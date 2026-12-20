@@ -5,6 +5,7 @@ const {
   calculateConnectionRisk,
   hasRiskEscalated
 } = require('../services/riskEngine');
+const { getStationWeather } = require('../services/weatherService');
 
 function requireNonEmptyString(value, fieldName) {
   if (typeof value !== 'string' || value.trim() === '') {
@@ -51,14 +52,24 @@ function normalizeCreatePayload(body) {
     passengerName: parseOptionalString(body.passengerName, 'passengerName', 'Passenger'),
     trainA: {
       trainNumber: trainANumber,
-      station: parseOptionalString(rawTrainA.station ?? body.trainAStation, 'trainA.station'),
+      station: parseOptionalString(
+        rawTrainA.station ?? rawTrainA.to ?? body.trainAStation,
+        'trainA.station'
+      ),
+      from: parseOptionalString(rawTrainA.from, 'trainA.from'),
+      to: parseOptionalString(rawTrainA.to, 'trainA.to'),
       scheduledArrival: rawTrainA.scheduledArrival ?? body.trainAScheduledArrival,
       delayMinutes:
         rawTrainA.delayMinutes ?? rawTrainA.delay ?? body.trainADelayMinutes ?? body.trainADelay ?? 0
     },
     trainB: {
       trainNumber: trainBNumber,
-      station: parseOptionalString(rawTrainB.station ?? body.trainBStation, 'trainB.station'),
+      station: parseOptionalString(
+        rawTrainB.station ?? rawTrainB.from ?? body.trainBStation,
+        'trainB.station'
+      ),
+      from: parseOptionalString(rawTrainB.from, 'trainB.from'),
+      to: parseOptionalString(rawTrainB.to, 'trainB.to'),
       scheduledDeparture: rawTrainB.scheduledDeparture ?? body.trainBScheduledDeparture,
       delayMinutes:
         rawTrainB.delayMinutes ?? rawTrainB.delay ?? body.trainBDelayMinutes ?? body.trainBDelay ?? 0
@@ -75,6 +86,7 @@ function buildJourneyRecord({
   trainA,
   trainB,
   riskResult,
+  liveWeather = null,
   previousRiskLevel = null,
   createdAt,
   updatedAt
@@ -90,6 +102,8 @@ function buildJourneyRecord({
     trainA: {
       trainNumber: trainA.trainNumber,
       station: trainA.station,
+      from: trainA.from || null,
+      to: trainA.to || trainA.station || null,
       scheduledArrival: calculationDetails.trainAScheduledArrival,
       delayMinutes: calculationDetails.trainADelayMinutes,
       effectiveDelayMinutes: calculationDetails.effectiveTrainADelayMinutes,
@@ -98,6 +112,8 @@ function buildJourneyRecord({
     trainB: {
       trainNumber: trainB.trainNumber,
       station: trainB.station,
+      from: trainB.from || trainB.station || null,
+      to: trainB.to || null,
       scheduledDeparture: calculationDetails.trainBScheduledDeparture,
       delayMinutes: calculationDetails.trainBDelayMinutes,
       effectiveDelayMinutes: calculationDetails.effectiveTrainBDelayMinutes,
@@ -106,6 +122,7 @@ function buildJourneyRecord({
     transferTimeMinutes: calculationDetails.transferTimeMinutes,
     fogCondition: calculationDetails.fogCondition,
     fogMultiplier: calculationDetails.fogMultiplier,
+    liveWeather,
     bufferMinutes: riskResult.bufferMinutes,
     riskStatus: riskResult.riskLevel,
     alertState: {
@@ -135,10 +152,36 @@ async function getAllJourneys(req, res) {
 
 /**
  * POST /api/journeys
- * Creates a new passenger journey and computes initial connection risk.
+ * Creates a new passenger journey and computes initial connection risk
+ * using real-time Open-Meteo weather/fog data when no manual fog override is passed.
  */
 async function createJourney(req, res) {
   const normalized = normalizeCreatePayload(req.body);
+
+  let fogCondition = normalized.fogCondition;
+  let fogMultiplier = normalized.fogMultiplier;
+  let liveWeather = null;
+
+  const junctionStation =
+    normalized.trainA.to ||
+    normalized.trainA.station ||
+    normalized.trainB.from ||
+    normalized.trainB.station ||
+    'NDLS';
+
+  // Fetch real-time fog data from Open-Meteo unless user explicitly overrides fog
+  if (fogCondition === undefined && fogMultiplier === undefined) {
+    try {
+      liveWeather = await getStationWeather(junctionStation);
+      fogCondition = liveWeather.fog?.level || 'CLEAR';
+      fogMultiplier = liveWeather.fog?.multiplier ?? 1.0;
+    } catch (weatherErr) {
+      console.warn(
+        `Live weather fetch failed for "${junctionStation}", defaulting to CLEAR:`,
+        weatherErr.message
+      );
+    }
+  }
 
   const riskResult = calculateConnectionRisk({
     trainAScheduledArrival: normalized.trainA.scheduledArrival,
@@ -146,8 +189,8 @@ async function createJourney(req, res) {
     trainBScheduledDeparture: normalized.trainB.scheduledDeparture,
     trainBDelayMinutes: normalized.trainB.delayMinutes,
     transferTimeMinutes: normalized.transferTimeMinutes,
-    fogCondition: normalized.fogCondition,
-    fogMultiplier: normalized.fogMultiplier
+    fogCondition,
+    fogMultiplier
   });
 
   const now = new Date().toISOString();
@@ -157,6 +200,7 @@ async function createJourney(req, res) {
     trainA: normalized.trainA,
     trainB: normalized.trainB,
     riskResult,
+    liveWeather,
     createdAt: now,
     updatedAt: now
   });
@@ -207,8 +251,6 @@ async function simulateJourneyDelay(req, res) {
     );
   }
 
-  // Only reuse stored fog settings when neither fog field is supplied in the update;
-  // otherwise let riskEngine resolve the new fogCondition or fogMultiplier cleanly.
   const nextFogCondition =
     hasFogCondition || hasFogMultiplier ? body.fogCondition : existing.fogCondition;
   const nextFogMultiplier =
@@ -230,6 +272,7 @@ async function simulateJourneyDelay(req, res) {
     trainA: existing.trainA,
     trainB: existing.trainB,
     riskResult,
+    liveWeather: existing.liveWeather || null,
     previousRiskLevel: existing.riskStatus,
     createdAt: existing.createdAt,
     updatedAt: new Date().toISOString()

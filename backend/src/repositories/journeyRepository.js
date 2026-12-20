@@ -1,44 +1,86 @@
-/**
- * In-memory development storage for passenger journeys.
- *
- * All methods return Promises and mirror standard CRUD operations so this module
- * can be replaced with an AWS DynamoDB DocumentClient repository without
- * changing controller logic.
- *
- * Note: Data is held in memory only and resets when the server restarts.
- */
-class InMemoryJourneyRepository {
-  constructor() {
-    this.store = new Map();
-  }
+const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
+const {
+  DynamoDBDocumentClient,
+  ScanCommand,
+  GetCommand,
+  PutCommand,
+  DeleteCommand,
+} = require('@aws-sdk/lib-dynamodb');
 
-  async findAll() {
-    return Array.from(this.store.values()).map((journey) => structuredClone(journey));
-  }
+const TABLE_NAME = process.env.DYNAMODB_TABLE_NAME || 'FogModeJourneys';
 
-  async findById(id) {
-    const journey = this.store.get(id);
-    return journey ? structuredClone(journey) : null;
-  }
+const hasAwsCreds =
+  Boolean(process.env.AWS_ACCESS_KEY_ID) &&
+  Boolean(process.env.AWS_SECRET_ACCESS_KEY) &&
+  process.env.AWS_ACCESS_KEY_ID !== 'your_access_key_here';
 
-  async create(journey) {
-    const record = structuredClone(journey);
-    this.store.set(record.id, record);
-    return structuredClone(record);
-  }
-
-  async update(id, updatedJourney) {
-    if (!this.store.has(id)) {
-      return null;
-    }
-    const record = structuredClone(updatedJourney);
-    this.store.set(id, record);
-    return structuredClone(record);
-  }
-
-  async deleteById(id) {
-    return this.store.delete(id);
-  }
+let docClient = null;
+if (hasAwsCreds) {
+  const client = new DynamoDBClient({
+    region: process.env.AWS_REGION || 'ap-south-1',
+  });
+  docClient = DynamoDBDocumentClient.from(client);
+  console.log(`[journeyRepository] Connected to AWS DynamoDB table: ${TABLE_NAME}`);
+} else {
+  console.log('[journeyRepository] AWS creds not set — using local in-memory store fallback.');
 }
 
-module.exports = new InMemoryJourneyRepository();
+// Local fallback store when AWS credentials are not yet configured
+const memoryStore = new Map();
+
+async function getAllJourneys() {
+  if (docClient) {
+    const result = await docClient.send(
+      new ScanCommand({ TableName: TABLE_NAME })
+    );
+    const items = result.Items || [];
+    return items.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  }
+  return Array.from(memoryStore.values()).sort(
+    (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+  );
+}
+
+async function getJourneyById(id) {
+  if (docClient) {
+    const result = await docClient.send(
+      new GetCommand({ TableName: TABLE_NAME, Key: { id } })
+    );
+    return result.Item || null;
+  }
+  return memoryStore.get(id) || null;
+}
+
+async function saveJourney(journey) {
+  const item = {
+    ...journey,
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (docClient) {
+    await docClient.send(
+      new PutCommand({ TableName: TABLE_NAME, Item: item })
+    );
+    return item;
+  }
+  memoryStore.set(item.id, item);
+  return item;
+}
+
+async function removeJourney(id) {
+  if (docClient) {
+    await docClient.send(
+      new DeleteCommand({ TableName: TABLE_NAME, Key: { id } })
+    );
+    return true;
+  }
+  return memoryStore.delete(id);
+}
+
+module.exports = {
+  getAllJourneys,
+  getJourneyById,
+  saveJourney,
+  removeJourney,
+  isUsingDynamoDB: () => Boolean(docClient),
+};
